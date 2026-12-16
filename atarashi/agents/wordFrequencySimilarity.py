@@ -39,6 +39,8 @@ class WordFrequencySimilarity(AtarashiAgent):
     :return: License short name with maximum intersection with word frequency of licenses
     '''
     processedData = super().loadFile(filePath)
+    if not processedData.strip():
+      return []
     if self.verbose > 0:
       print("PROCESSED DATA IS ", processedData)
       print("LICENSES[0]", str(self.licenseList.iloc[0]))
