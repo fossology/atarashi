@@ -42,6 +42,8 @@ class DameruLevenDist(AtarashiAgent):
     :return: Returns the license's short name with least damerau levenshtien distance
     '''
     processedData = super().loadFile(filePath)
+    if not processedData.strip():
+      return []
 
     temp = exactMatcher(processedData, self.licenseList)
     if temp == -1:
