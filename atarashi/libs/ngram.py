@@ -19,6 +19,8 @@ with this program; if not, write to the Free Software Foundation, Inc.,
 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 """
 import argparse
+import bisect
+from collections import defaultdict
 import json
 import os
 from pathlib import Path
@@ -84,7 +86,11 @@ def load_database(licenseList, verbose=0):
 def _build_ngram_owner_index(licenses, cluster_arr, ngram_range=NGRAM_RANGE):
   '''
   Map each n-gram tuple to the single cluster index that contains it, or -1 if
-  the n-gram appears in licenses belonging to more than one cluster.
+  the n-gram appears (as whole tokens or as a substring) in licenses belonging
+  to more than one cluster.
+
+  Matching substring boundaries aligns uniqueness filtering with
+  ``NgramAgent.__Ngram_guess()``, which checks ``key in processedData``.
 
   :param licenses: pandas.DataFrame with 'shortname' and 'processed_text' columns
   :param cluster_arr: List of license shortname clusters
@@ -96,12 +102,15 @@ def _build_ngram_owner_index(licenses, cluster_arr, ngram_range=NGRAM_RANGE):
     for cluster_idx, cluster in enumerate(cluster_arr)
     for shortname in cluster
   }
+
+  cluster_word_lists = []
   ngram_owner = {}
   for shortname, text in zip(licenses['shortname'], licenses['processed_text']):
     cluster_idx = shortname_to_cluster.get(shortname)
     if cluster_idx is None:
       continue
     words = _safe_text(text).split()
+    cluster_word_lists.append((cluster_idx, words))
     for n in ngram_range:
       for ngram in find_ngrams(words, n):
         prev_owner = ngram_owner.get(ngram)
@@ -109,6 +118,81 @@ def _build_ngram_owner_index(licenses, cluster_arr, ngram_range=NGRAM_RANGE):
           ngram_owner[ngram] = cluster_idx
         elif prev_owner != cluster_idx:
           ngram_owner[ngram] = -1
+
+  # Pass 2: eliminate token-unique n-grams that still appear as substrings
+  # across word boundaries in another cluster (e.g. "mit license" in
+  # "submit licenses").
+  survivors_by_len = defaultdict(list)
+  for ngram, owner in ngram_owner.items():
+    if owner >= 0:
+      survivors_by_len[len(ngram)].append((ngram, owner))
+
+  # 2a) Bigrams (n == 2): index suffixes of left words -> sorted right words.
+  if survivors_by_len.get(2):
+    pair_owner = {}
+    for cluster_idx, words in cluster_word_lists:
+      for i in range(len(words) - 1):
+        pair = (words[i], words[i + 1])
+        prev = pair_owner.get(pair)
+        if prev is None:
+          pair_owner[pair] = cluster_idx
+        elif prev != cluster_idx:
+          pair_owner[pair] = -1
+
+    suffix_rights = defaultdict(dict)
+    for (left, right), owner in pair_owner.items():
+      for start in range(len(left)):
+        bucket = suffix_rights[left[start:]]
+        prev = bucket.get(right)
+        if prev is None:
+          bucket[right] = owner
+        elif prev != owner:
+          bucket[right] = -1
+
+    suffix_index = {}
+    for suffix, rights_map in suffix_rights.items():
+      items = sorted(rights_map.items())
+      suffix_index[suffix] = ([k for k, _ in items], [v for _, v in items])
+
+    for ngram, owner in survivors_by_len[2]:
+      w0, w1 = ngram
+      entry = suffix_index.get(w0)
+      if not entry:
+        continue
+      rights, owners = entry
+      pos = bisect.bisect_left(rights, w1)
+      while pos < len(rights) and rights[pos].startswith(w1):
+        if owners[pos] != owner:
+          ngram_owner[ngram] = -1
+          break
+        pos += 1
+
+  # 2b) Longer n-grams (n >= 3): interior tokens must match whole words exactly,
+  # while the first word matches as a suffix and the last word as a prefix.
+  long_lengths = [n for n in survivors_by_len if n >= 3]
+  if long_lengths:
+    candidate_interiors = {
+      ngram[1:-1]
+      for n in long_lengths
+      for ngram, _ in survivors_by_len[n]
+    }
+
+    shared_interiors = defaultdict(set)
+    for cluster_idx, words in cluster_word_lists:
+      for n in long_lengths:
+        for i in range(len(words) - n + 1):
+          interior = tuple(words[i + 1:i + n - 1])
+          if interior in candidate_interiors:
+            shared_interiors[interior].add((cluster_idx, words[i], words[i + n - 1]))
+
+    for n in long_lengths:
+      for ngram, owner in survivors_by_len[n]:
+        w0, w_last = ngram[0], ngram[-1]
+        for other_cluster, left, right in shared_interiors.get(ngram[1:-1], ()):
+          if other_cluster != owner and left.endswith(w0) and right.startswith(w_last):
+            ngram_owner[ngram] = -1
+            break
+
   return ngram_owner
 
 

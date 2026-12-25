@@ -170,6 +170,65 @@ class TestCreateNgrams(unittest.TestCase):
     finally:
       ngram.globalLicenseList = previous
 
+  def test_filters_cross_cluster_substring_matches(self):
+    # Matches NgramAgent.__Ngram_guess(), which checks `key in processedData`.
+    df = pd.DataFrame([
+      {
+        'shortname': 'MIT-STYLE',
+        'processed_text': 'mit license permission granted one two three end',
+      },
+      {
+        'shortname': 'OTHER-STYLE',
+        'processed_text': 'please submit licenses permission granted one two three ending',
+      },
+    ])
+
+    with tempfile.TemporaryDirectory() as tmp:
+      out_path = os.path.join(tmp, 'Ngram_keywords.json')
+      ngram.createNgrams(df, out_path, threads=2)
+      with open(out_path, encoding='utf-8') as f:
+        result = json.load(f)
+
+    by_name = {entry['shortname'][0]: entry['ngrams'] for entry in result}
+    # n=2 boundary substring: "mit license" is inside "submit licenses".
+    self.assertNotIn('mit license', by_name['MIT-STYLE'])
+    # n=5 boundary substring: "granted one two three end" is inside "granted one two three ending".
+    self.assertNotIn('granted one two three end', by_name['MIT-STYLE'])
+    # Truly unique phrases remain.
+    self.assertIn('license permission', by_name['MIT-STYLE'])
+    self.assertIn('please submit', by_name['OTHER-STYLE'])
+
+  def test_matches_brute_force_unique_ngrams(self):
+    df = pd.DataFrame([
+      {
+        'shortname': 'LIC-1',
+        'processed_text': 'mit license foo bar baz qux quux alpha',
+      },
+      {
+        'shortname': 'LIC-2',
+        'processed_text': 'submit licenses foo bar baz qux quux beta gamma',
+      },
+      {
+        'shortname': 'LIC-3',
+        'processed_text': 'admit licensed copy of the bar baz qux quux delta',
+      },
+    ])
+
+    with tempfile.TemporaryDirectory() as tmp:
+      out_path = os.path.join(tmp, 'Ngram_keywords.json')
+      ngram.createNgrams(df, out_path, threads=2)
+      with open(out_path, encoding='utf-8') as f:
+        result = json.load(f)
+
+    # Compare createNgrams() directly against brute-force unique_ngrams().
+    unique_inputs, _, _ = ngram.load_database(df)
+    expected = {
+      entry['shortname'][0]: ngram.unique_ngrams(entry)
+      for entry in unique_inputs
+    }
+    actual = {entry['shortname'][0]: entry['ngrams'] for entry in result}
+    self.assertEqual(actual, expected)
+
   def test_cli_verbose_runs_without_name_error(self):
     df = pd.DataFrame([
       {'shortname': 'CLI-A', 'processed_text': 'alpha one two three four five six'},
