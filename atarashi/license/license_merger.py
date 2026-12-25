@@ -74,7 +74,7 @@ def license_merger(licenseList, requiredlicenseList, verbose=0):
       # SPDX style short name match
       continue
     licenses_merge = pd.concat([licenses_merge,
-      licenses.loc[idx]], ignore_index=True, sort=False)
+      licenses.loc[[idx]]], ignore_index=True, sort=False)
 
   if verbose > 0:
     print("Licenses to Merge", len(licenses_merge))
@@ -90,7 +90,7 @@ def license_merger(licenseList, requiredlicenseList, verbose=0):
     licenseDict['shortname'] = licenses_merge.loc[i, 'shortname']
     licenseDict['fullname'] = licenses_merge.loc[i, 'fullname']
     licenseDict['osi_approved'] = False
-    licenseDict['deprecated'] = True
+    licenseDict['deprecated'] = False
     licenseDict['text'] = licenses_merge.loc[i, 'text']
     licenseDict['url'] = licenses_merge.loc[i, 'url']
     licenseDict['license_header'] = ['']
