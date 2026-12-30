@@ -48,18 +48,29 @@ class DameruLevenDist(AtarashiAgent):
       # Classify the license with minimum distance with scanned file
       globalDistance = sys.maxsize
       result = 0
+      closestLength = 0
+      scannedWords = processedData.split(" ")
       for idx in range(len(self.licenseList)):
-        distance = damerau_levenshtein_distance(processedData.split(" "),
-                                                self.licenseList.iloc[idx]['processed_text'].split(" "))
+        licenseWords = self.licenseList.iloc[idx]['processed_text'].split(" ")
+        distance = damerau_levenshtein_distance(scannedWords, licenseWords)
         if self.verbose > 0:
           print(str(idx) + "  " + self.licenseList.iloc[idx]['shortname'] + "  " + str(distance))
         if distance < globalDistance:
           globalDistance = distance
           result = idx
+          closestLength = max(len(scannedWords), len(licenseWords))
+
+      # The score used to be a hardcoded 1, so a closest match that shares
+      # little with the scanned text still looked like a perfect one. Scale the
+      # distance by the length of the longer text instead.
+      if closestLength > 0:
+        similarity = 1 - (globalDistance / closestLength)
+      else:
+        similarity = 0
 
       return [{
         "shortname": str(self.licenseList.iloc[result]['shortname']),
-        "sim_score": 1,
+        "sim_score": round(similarity, 4),
         "sim_type": "dld",
         "description": ""
       }]
