@@ -73,9 +73,21 @@ class WordFrequencySimilarity(AtarashiAgent):
           globalCount = tempCount
       if self.verbose > 0:
         print("Result is license with ID", result)
+
+      # The score used to be a hardcoded 1, which said nothing about how much
+      # of the scanned text the closest license actually covers. Use the
+      # overlap the histogram already computed, scaled by the two totals.
+      scannedTotal = sum(processedLicense.values())
+      licenseTotal = sum(licensesFrequency[result].values())
+      total = scannedTotal + licenseTotal
+      if total > 0:
+        similarity = 2 * globalCount / total
+      else:
+        similarity = 0
+
       return [{
         "shortname": str(self.licenseList.at[result, 'shortname']),
-        "sim_score": 1,
+        "sim_score": round(similarity, 4),
         "sim_type": "wordFrequencySimilarity",
         "description": ""
       }]
